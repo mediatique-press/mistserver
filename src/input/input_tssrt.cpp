@@ -431,8 +431,10 @@ namespace Mist{
   }
 
   void InputTSSRT::streamMainLoop(){
-    // If we do not have a srtConn here, we are the main thread and should start accepting pushes.
-    if (!srtConn || !*srtConn){
+    // If we are not a connection thread and have no srtConn, we are the main thread of a listener and
+    // should start accepting pushes. A connection thread whose connection is already gone (or was
+    // denied) must not end up in here: it would become a second accept loop that never exits.
+    if (!isThread() && (!srtConn || !*srtConn)){
       cfgPointer = config;
       baseStreamName = streamName;
       while (config->is_active && sSock.connected()){
@@ -455,8 +457,17 @@ namespace Mist{
       return;
     }
     // If we are here: we have a proper connection (either accepted or pull input) and should start parsing it as such
-    Input::streamMainLoop();
-    srtConn->close();
+    if (srtConn && *srtConn){Input::streamMainLoop();}
+    if (srtConn){srtConn->close();}
+    if (isThread()){
+      // The SRT library is shared by the whole process: cleaning it up here would close the listening
+      // socket and every other accepted connection, and the alarm(2) set by libraryCleanup() would
+      // then kill the process. Only the main thread may do that.
+      // If this thread was told to shut down the input (is_active is shared by all threads), the main
+      // thread is still blocked in accept(). Closing the listening socket wakes it up.
+      if (!config->is_active){sSock.close();}
+      return;
+    }
     Socket::SRT::libraryCleanup();
   }
 
