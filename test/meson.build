@@ -241,3 +241,6 @@ test('AMF parser', amftest, suite: 'AMF parser', protocol:'tap')
 
 tsptsrollovertest = executable('tsptsrollovertest', 'ts_pts_rollover.cpp', header_tgts, dependencies: libmist_dep)
 test('33-bit PTS/DTS wrap with B-frames', tsptsrollovertest, suite: 'TS demuxer')
+
+rtmptimestampstest = executable('rtmptimestampstest', 'rtmp_timestamps.cpp', header_tgts, dependencies: libmist_dep)
+test('Extended timestamps above 2^31 ms', rtmptimestampstest, suite: 'RTMP')
