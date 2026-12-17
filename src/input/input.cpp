@@ -568,6 +568,10 @@ namespace Mist{
     config->activate();
 
 #if DEBUG < DLVL_DEVEL
+    // Delay before restarting an uncleanly exited child. Grows by a second per crash up to a maximum,
+    // and starts over once a child has run for long enough to not be considered part of a crash loop.
+    const uint64_t reTimerMax = 10000;
+    const uint64_t reTimerResetAfter = 30000;
     uint64_t reTimer = 0;
 #endif
 
@@ -580,6 +584,9 @@ namespace Mist{
     }
 
     while (config->is_active){
+#if DEBUG < DLVL_DEVEL
+      uint64_t childStart = Util::bootMS();
+#endif
       pid_t pid = Util::Procs::StartPiped(argv);
       if (!pid) {
         FAIL_MSG("Unable to spawn input process");
@@ -697,8 +704,9 @@ namespace Mist{
       }
       onCrash();
       if (config->is_active){
+        if (Util::bootMS() >= childStart + reTimerResetAfter){reTimer = 0;}
         Util::wait(reTimer);
-        reTimer += 1000;
+        if (reTimer < reTimerMax){reTimer += 1000;}
       }
 #endif
     }
