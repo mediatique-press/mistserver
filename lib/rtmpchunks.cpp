@@ -498,12 +498,14 @@ bool RTMPStream::Chunk::Parse(Socket::Buffer &buffer){
         DONTEVEN_MSG("Cannot read timestamp");
         return false;
       } // can't read timestamp
-      timestamp = inData[i++] << 24;
-      timestamp |= inData[i++] << 16;
-      timestamp |= inData[i++] << 8;
-      timestamp |= inData[i++];
-      ts_delta = timestamp;
-      if (timestamp > 0xFFFF8000ul && (prev.timestamp & 0xFFFFFFFFul) < 0xFFFF0000ul){
+      // Unsigned 32-bit value: shift as uint32_t, or the top bit (set from 2^31 ms = 24.9 days on) sign-extends
+      ts_delta = (uint32_t)inData[i++] << 24;
+      ts_delta |= inData[i++] << 16;
+      ts_delta |= inData[i++] << 8;
+      ts_delta |= inData[i++];
+      timestamp = ts_delta;
+      // Some clients send small negative deltas. Header type 0x00 is always absolute, so never a delta.
+      if (headertype != 0x00 && timestamp > 0xFFFF8000ul && (prev.timestamp & 0xFFFFFFFFul) < 0xFFFF0000ul){
         timestamp = prev.timestamp + (int32_t)ts_delta;
         DONTEVEN_MSG("Extended negative relative timestamp: %" PRIu64, timestamp);
       }else{
