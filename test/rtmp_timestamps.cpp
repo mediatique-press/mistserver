@@ -67,7 +67,7 @@ static void check(const std::string &title, const std::vector<std::string> &mess
 
 int main(){
   const uint64_t half = 0x80000000ull;
-  std::cout << "TAP version 14" << std::endl << "1..7" << std::endl;
+  std::cout << "TAP version 14" << std::endl << "1..10" << std::endl;
 
   check("extended timestamp below 2^31 ms", {message(0x00, half - 1000), message(0x40, 33)}, {half - 1000, half - 967});
   check("new connection above 2^31 ms, then deltas", {message(0x00, half + 12600000), message(0x40, 33), message(0x40, 33)},
@@ -81,5 +81,13 @@ int main(){
   check("new connection just before the 2^32 ms wrap", {message(0x00, 0xFFFFFF00u), message(0x40, 33)},
         {0xFFFFFF00ull, 0xFFFFFF21ull});
   check("negative delta", {message(0x00, 1000), message(0x40, (uint32_t)-20), message(0x40, 33)}, {1000, 980, 1013});
+  // NMW-3550: an extended timestamp in a type 0x40 header is a delta, and a message has one time
+  const uint64_t big = 0x1000000ull; // 4.66 hours: the smallest delta that needs the extended field
+  check("extended delta is added to the previous time", {message(0x00, 1000), message(0x40, big), message(0x40, 33)},
+        {1000, 1000 + big, 1000 + big + 33});
+  check("extended delta on a message of several chunks", {message(0x00, 1000), message(0x40, big, 300), message(0x40, 33)},
+        {1000, 1000 + big, 1000 + big + 33});
+  check("negative delta on a message of several chunks", {message(0x00, 1000), message(0x40, (uint32_t)-20, 300), message(0x40, 33)},
+        {1000, 980, 1013});
   return failures ? 1 : 0;
 }

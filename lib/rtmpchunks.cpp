@@ -385,6 +385,7 @@ bool RTMPStream::Chunk::Parse(Socket::Buffer &buffer){
     bool allow_short = lastrecv.count(cs_id);
     RTMPStream::Chunk & prev = lastrecv[cs_id];
     static bool warned = false;
+    bool continuation = false; ///< True if this chunk continues a message that an earlier chunk started
 
     // process the rest of the header, for each chunk type
     switch (headertype) {
@@ -473,7 +474,10 @@ bool RTMPStream::Chunk::Parse(Socket::Buffer &buffer){
         ts_delta = prev.ts_delta;
         len = prev.len;
         len_left = prev.len_left;
-        if (len_left > 0) { timestamp = prev.timestamp; }
+        if (len_left > 0) {
+          timestamp = prev.timestamp;
+          continuation = true;
+        }
         msg_type_id = prev.msg_type_id;
         msg_stream_id = prev.msg_stream_id;
         break;
@@ -499,16 +503,27 @@ bool RTMPStream::Chunk::Parse(Socket::Buffer &buffer){
         return false;
       } // can't read timestamp
       // Unsigned 32-bit value: shift as uint32_t, or the top bit (set from 2^31 ms = 24.9 days on) sign-extends
-      ts_delta = (uint32_t)inData[i++] << 24;
-      ts_delta |= inData[i++] << 16;
-      ts_delta |= inData[i++] << 8;
-      ts_delta |= inData[i++];
-      timestamp = ts_delta;
+      uint32_t extended = (uint32_t)inData[i++] << 24;
+      extended |= inData[i++] << 16;
+      extended |= inData[i++] << 8;
+      extended |= inData[i++];
       // Some clients send small negative deltas. Header type 0x00 is always absolute, so never a delta.
-      if (headertype != 0x00 && timestamp > 0xFFFF8000ul && (prev.timestamp & 0xFFFFFFFFul) < 0xFFFF0000ul){
-        timestamp = prev.timestamp + (int32_t)ts_delta;
+      bool negative = headertype != 0x00 && extended > 0xFFFF8000ul && (prev.timestamp & 0xFFFFFFFFul) < 0xFFFF0000ul;
+      if (continuation){
+        // Repeats the field of the chunk that started this message: the time is already known
+        DONTEVEN_MSG("Extended timestamp repeated for continued message: %" PRIu64, timestamp);
+      }else if (negative){
+        ts_delta = extended;
+        timestamp = prev.timestamp + (int32_t)extended;
         DONTEVEN_MSG("Extended negative relative timestamp: %" PRIu64, timestamp);
+      }else if (headertype == 0x40 || headertype == 0x80){
+        // These header types carry a delta, also when it needs the extended field
+        ts_delta = extended;
+        timestamp = prev.timestamp + extended;
+        DONTEVEN_MSG("Extended relative timestamp: %" PRIu64 " (prev: %" PRIu64 ")", timestamp, prev.timestamp);
       }else{
+        ts_delta = extended;
+        timestamp = extended;
         DONTEVEN_MSG("Extended timestamp: %" PRIu64 " (prev: %" PRIu64 ")", timestamp, prev.timestamp);
       }
     }
