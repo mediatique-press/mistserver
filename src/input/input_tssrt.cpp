@@ -170,17 +170,20 @@ namespace Mist{
         if (streamName != streamid){
           FAIL_MSG("Stream ID '%s' does not match stream name, push blocked", streamid.c_str());
           srtConn->close();
+          delete srtConn;
           srtConn = 0;
         }
       }
       Util::sanitizeName(streamName);
       Util::setStreamName(streamName);
       // Handle CONN_OPEN trigger, if needed
-      if (Triggers::shouldTrigger("CONN_OPEN", streamName)) {
+      // Not for a connection that was already refused above: it has no srtConn to read the address from
+      if (srtConn && Triggers::shouldTrigger("CONN_OPEN", streamName)) {
         std::string payload = streamName + "\n" + srtConn->remoteaddr.host() + "\n" + capa["name"].asStringRef() + "\n" + streamid;
         if (!Triggers::doTrigger("CONN_OPEN", payload, streamName)) {
           WARN_MSG("Incoming connection denied by CONN_OPEN trigger");
           srtConn->close();
+          delete srtConn;
           srtConn = 0;
         }
       }
@@ -203,7 +206,16 @@ namespace Mist{
     srtConn->setRecvTimeout(pollMs);
   }
 
-  InputTSSRT::~InputTSSRT(){}
+  /// Every accepted connection gets its own InputTSSRT in a thread of the listener, which outlives
+  /// them all. The connection is closed here as well, for a thread that returned before it reached
+  /// streamMainLoop() (for example when the buffer could not be started).
+  InputTSSRT::~InputTSSRT(){
+    if (srtConn){
+      srtConn->close();
+      delete srtConn;
+      srtConn = 0;
+    }
+  }
 
   /// Cleans up any left-over data for the current stream
   void InputTSSRT::onCrash() {
